@@ -754,6 +754,19 @@ async function closePanel() {
   window.close();
 }
 
+// Action popup / 独立 popup 窗口失焦即关闭；侧边栏属于浏览器窗口，不适用
+if (!IS_SIDEBAR_MODE) {
+  let blurCloseTimer = null;
+  window.addEventListener("blur", () => {
+    clearTimeout(blurCloseTimer);
+    // 给瞬时失焦（切换输入法、系统弹层等）一个回到焦点的机会
+    blurCloseTimer = setTimeout(() => {
+      if (!document.hasFocus()) window.close();
+    }, 120);
+  });
+  window.addEventListener("focus", () => clearTimeout(blurCloseTimer));
+}
+
 window.addEventListener("keydown", function (event) {
   if (matchesShortcut(actionShortcut, event)) {
     event.preventDefault();
@@ -818,6 +831,20 @@ window.addEventListener("keydown", function (event) {
   }
 });
 
+// popup-loading 期间搜索框是 visibility:hidden，此时 focus() 会被忽略。
+// 等加载态移除后再聚焦；若浏览器还没把焦点交给弹窗，就重试几帧。
+function focusSearchInput(attempt = 0) {
+  if (!isSearchEnabled() || searchIsHide || !searchInput?.isConnected) return;
+  if (document.body.classList.contains("popup-loading")) return;
+
+  searchInput.focus();
+  const active = document.activeElement;
+  const canRetry = active === null || active === document.body;
+  if (active !== searchInput && canRetry && attempt < 5) {
+    requestAnimationFrame(() => focusSearchInput(attempt + 1));
+  }
+}
+
 function applySearchLayout(container, bookmarksContainer) {
   if (!container || !bookmarksContainer || !isSearchEnabled()) {
     return;
@@ -830,7 +857,7 @@ function applySearchLayout(container, bookmarksContainer) {
   } else {
     container.classList.add("show");
     bookmarksContainer.style.transform = `translateY(-8px)`;
-    searchInput.focus();
+    focusSearchInput();
     hotArea.style.display = "none";
   }
 }
@@ -915,6 +942,7 @@ async function initializePopup() {
     document.body.classList.remove("popup-loading");
     requestAnimationFrame(() => {
       document.body.classList.add("popup-interactive");
+      focusSearchInput();
     });
   }
 }
